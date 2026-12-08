@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>直播客流统计 · yw13 / yw11</title>
+<title>直播客流统计</title>
 <link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@400;500;700&display=swap" />
 <style>
 :root{--bg:#F3F5FA;--card:#fff;--ink:#101828;--ink2:#475467;--ink3:#98A2B3;--line:#E6EAF2;--line2:#F2F4F9;--accent:#3A63F3;--old:#5B7CFA;--new:#22B99A;--warn:#B54708}
@@ -154,7 +154,7 @@ select.cell{cursor:pointer}
   <header class="topbar">
     <div class="brand">
       <div class="logo">YW</div>
-      <div><h1>直播客流统计</h1><p>yw13 · yw11 ｜ 每日数据 · 每周汇总</p></div>
+      <div><h1>直播客流统计</h1></div>
     </div>
     <div class="actions">
       <span class="cloud" id="cloudTag">云端连接中…</span>
@@ -181,7 +181,7 @@ var KEY='yw_live_v3';
 var EMBED=null;   /* 若打包了数据，这里会被替换成整份数据 */
 var STORE_IDS=['yw9','yw10','yw11','yw12','yw13'];
 var STORE_LABEL={yw9:'yw9 店',yw10:'yw10 店',yw11:'yw11 店',yw12:'yw12 店',yw13:'yw13 店'};
-var PROD=['链子','吊坠','戒指','耳环','手镯','套装','裸石','其他'];
+var PROD=['手链','吊坠','戒指','耳环','手镯','项链','板料','镯心','水晶','其他'];
 var INTS=['打招呼即走','问商品多','闲聊停留','直接下单','其他'];
 var COLOR={old:'#5B7CFA',new:'#22B99A'};
 function allLabel(){return STORE_IDS.join(' + ');}
@@ -603,7 +603,7 @@ function viewDaily(){
 function custTable(type){
   var list=editingDay.customers.filter(function(x){return x.type===type;});
   var h='<div class="tbl-wrap scroll15"><table style="margin-top:8px"><thead><tr>'+
-    '<th style="width:30px">#</th><th>客户昵称</th><th class="r" style="width:60px">开单量</th>'+
+    '<th style="width:30px">#</th><th>客户名称</th><th class="r" style="width:60px">开单量</th>'+
     '<th class="r" style="width:60px">成交量</th><th class="r" style="width:54px">付款率</th><th class="r" style="width:70px">客单价</th>'+
     '<th class="c" style="width:96px">画像</th><th class="r" style="width:60px">未付款单</th><th style="width:30px"></th></tr></thead><tbody>';
   if(!list.length)h+='<tr><td colspan="9"><div style="padding:22px 0;text-align:center;color:#98A2B3">暂无'+(type==='old'?'老粉':'新粉')+'，点右上角「＋ 添加」</div></td></tr>';
