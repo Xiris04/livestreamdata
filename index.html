@@ -121,6 +121,7 @@ select.cell{cursor:pointer}
 .profbar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#3A63F3,#7A5CF0)}
 .profrow b{text-align:right}
 .profrow em{text-align:right;font-style:normal;color:var(--ink3);font-size:11.5px}
+.nametip{position:fixed;z-index:95;max-width:440px;background:#101828;color:#fff;font-size:12.5px;line-height:1.5;padding:6px 10px;border-radius:8px;box-shadow:0 8px 24px rgba(16,24,40,.25);pointer-events:none;display:none;word-break:break-word}
 .notecell{display:flex;align-items:center;gap:7px}
 .notecell .cell{flex:1;min-width:150px}
 .thumbrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
@@ -186,7 +187,7 @@ var COLOR={old:'#5B7CFA',new:'#22B99A'};
 function allLabel(){return STORE_IDS.join(' + ');}
 var INT_SHORT={'打招呼即走':'打招呼','问商品多':'问商品','闲聊停留':'闲聊','直接下单':'下单','其他':'其他'};
 function tagLabel(c){var a=[];if(c&&c.cat)a.push(c.cat);if(c&&c.it)a.push(INT_SHORT[c.it]||c.it);return a.length?a.join('·'):'未标';}
-var TABS=[['overview','总览汇报'],['daily','每日数据'],['weekly','每周统计']];
+var TABS=[['overview','总览汇报'],['daily','每日数据'],['weekly','每周统计'],['month','月度汇总'],['analy','数据分析']];
 
 /* ===== 云端同步（Supabase）=====
  * 一份数据 = live_docs 里 key='main' 的一行，payload 存整份 state
@@ -201,7 +202,7 @@ function setCloud(t,cls){var e=document.getElementById('cloudTag');if(!e)return;
 function sbGet(){return fetch(SB.url+'/rest/v1/live_docs?select=key,payload,updated_at&key=eq.'+SB.doc,{headers:sbHdr(),cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
 function sbPut(obj){return fetch(SB.url+'/rest/v1/live_docs?on_conflict=key',{method:'POST',headers:sbHdr({'Prefer':'resolution=merge-duplicates,return=representation'}),body:JSON.stringify([{key:SB.doc,payload:obj,updated_at:new Date().toISOString()}])}).then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error(t.slice(0,140));});return r.json();});}
 function cacheOnly(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
-function normalizeState(){state.issues=state.issues||[];if(!state.stores)state.stores={};if(!state.stores.yw11)state.stores.yw11={days:[]};if(!state.stores.yw13)state.stores.yw13={days:[]};}
+function normalizeState(){state.issues=state.issues||[];state.goals=state.goals||{};if(!state.stores)state.stores={};if(!state.stores.yw11)state.stores.yw11={days:[]};if(!state.stores.yw13)state.stores.yw13={days:[]};}
 function cloudBar(on,msg){var b=document.getElementById('cloudBar');if(!b)return;if(on){var m=document.getElementById('cbMsg');if(m)m.textContent=msg;b.hidden=false;}else{b.hidden=true;}}
 function cloudPull(silent){
   return sbGet().then(function(rows){
@@ -349,7 +350,7 @@ var st=null;function schedule(){clearTimeout(st);st=setTimeout(function(){saveLo
  * 客户客单价 = 该客户下单总价，支持 "108+168+64" 写法自动求和
  * 客单价（当日）= Σ客户总价 ÷ Σ成交量 ；没有客户金额时才用手填值
  * 业绩 = 客流 × 成交率 × 客单量 × 客单价 = 成交量 × 客单价 = Σ客户总价
- * 每人下单均价 = 业绩 ÷ 客流
+ * 每单均价 = 客单总价 ÷ 客单总量 = 业绩 ÷ 成交量（数值等于客单价）
  * 未付款单 = 开单量 − 成交量（单）；未付款人数 = 开单人数 − 成交人数
  * 一行内强制：成交量 ≤ 开单量（互斥项不会同时成立）
  */
@@ -385,7 +386,7 @@ function fin(g,manualAov,forcedGmv){
   var conv=g.cnt?g.dlP/g.cnt:0;
   var per=g.dlP?g.dl/g.dlP:0;
   return {traffic:g.cnt,ord:g.ord,dl:g.dl,opP:g.opP,dlP:g.dlP,opRate:g.cnt?g.opP/g.cnt:0,
-    amt:g.amt,auto:auto,aov:aov,gmv:gmv,per:per,conv:conv,pv:g.cnt?gmv/g.cnt:0,
+    amt:g.amt,auto:auto,aov:aov,gmv:gmv,per:per,conv:conv,pv:g.dl?gmv/g.dl:0,
     unpaidU:Math.max(0,g.ord-g.dl),unpaidP:Math.max(0,g.opP-g.dlP)};
 }
 function dayStat(day){
@@ -479,9 +480,9 @@ function kpisDaily(st,sc){
   return kpi('客流',fmt(x.traffic)+'<small>人</small>','老粉 '+a.oldCnt+' · 新粉 '+a.newCnt)+
     kpi('成交人数',fmt(x.dlP)+'<small>人</small>','成交率 '+pct(x.conv))+
     kpi('开单量',fmt(x.ord)+'<small>单</small>','未付款 '+x.unpaidU+' 单')+
-    kpi('客单量',fmt(x.per,2)+'<small>单/人</small>',x.aov>0?'客单价 '+money(x.aov)+(x.auto?'（客户金额）':''):'待填客单价')+
+    kpi('客单量',fmt(x.per,2)+'<small>单/人</small>',x.dl+' 单 ÷ '+x.dlP+' 人')+
     kpi('业绩',gmvCell,x.aov>0?x.dl+' 单 × '+money(x.aov):'填客单价后自动算')+
-    kpi('每人下单均价',x.aov>0?money(x.pv):'—','业绩 ÷ 客流')+
+    kpi('每单均价',x.aov>0?money(x.pv):'—','客单总价 ÷ 客单总量')+
     kpi('互动量',fmt(a.inter),'赞 '+a.likes+' · 评 '+a.comments+' · 转 '+a.shares);
 }
 function kpisRange(st,sc,pre){
@@ -490,9 +491,9 @@ function kpisRange(st,sc,pre){
   return kpi(pre+'客流',fmt(x.traffic)+'<small>人</small>','老粉 '+st.all.oldCnt+' · 新粉 '+st.all.newCnt)+
     kpi(pre+'成交人数',fmt(x.dlP)+'<small>人</small>','成交率 '+pct(x.conv))+
     kpi(pre+'开单量',fmt(x.ord)+'<small>单</small>','未付款 '+x.unpaidU+' 单')+
-    kpi(pre+'客单量',fmt(x.per,2)+'<small>单/人</small>','平均客单价 '+(x.aov>0?money(x.aov):'—'))+
-    kpi(pre+'业绩',x.aov>0?money(x.gmv):'—','成交量 '+x.dl+' 单 × 客单价')+
-    kpi(pre+'每人下单均价',x.aov>0?money(x.pv):'—','业绩 ÷ 客流');
+    kpi(pre+'客单量',fmt(x.per,2)+'<small>单/人</small>',x.dl+' 单 ÷ '+x.dlP+' 人')+
+    kpi(pre+'业绩',x.aov>0?money(x.gmv):'—','成交量 '+x.dl+' 单 × 每单均价')+
+    kpi(pre+'每单均价',x.aov>0?money(x.pv):'—','客单总价 ÷ 客单总量');
 }
 
 /* ===== 总览 ===== */
@@ -514,7 +515,7 @@ function viewOverview(){
   h+='<div class="sec grid2"><div class="card">'+sharePanel(st)+'</div><div class="card">'+convPanel(st,false,'all')+'</div></div>';
   h+=profileCard(allEntries(stores));
   h+='<div class="sec card pad0"><div class="sec-h" style="padding:14px 16px 0;margin:0"><h2>汇总一览</h2><span class="muted">'+(ui.store==='all'?'全店合计':STORE_LABEL[ui.store])+'</span></div>'+
-    '<div class="tbl-wrap"><table style="margin-top:8px"><thead><tr><th>口径</th><th class="r">天数</th><th class="r">客流</th><th class="r">新/老</th><th class="r">成交人数</th><th class="r">成交率</th><th class="r">客单量</th><th class="r">客单价</th><th class="r">业绩</th><th class="r">每人下单均价</th></tr></thead><tbody>'+
+    '<div class="tbl-wrap"><table style="margin-top:8px"><thead><tr><th>口径</th><th class="r">天数</th><th class="r">客流</th><th class="r">新/老</th><th class="r">成交人数</th><th class="r">成交率</th><th class="r">客单量</th><th class="r">每单均价</th><th class="r">业绩</th></tr></thead><tbody>'+
     rowSum('最新一日（'+mmdd(latest)+'）',1,st)+
     (curW?rowSum('本周 '+mmdd(curW.start)+'–'+mmdd(curW.end),curW.stat.dayCount,curW.stat):'')+
     rowSum('本月 '+mk,mA.dayCount,mA)+rowSum('全部累计',allA.dayCount,allA)+
@@ -529,16 +530,16 @@ function rowSum(label,d,st){
   var a=st.all;
   return '<tr><td>'+label+'</td><td class="r">'+fmt(d)+'</td><td class="r">'+fmt(a.traffic)+'</td>'+
     '<td class="r">'+a.newCnt+' / '+a.oldCnt+'</td><td class="r">'+fmt(a.dlP)+'</td><td class="r">'+pct(a.conv)+'</td>'+
-    '<td class="r">'+fmt(a.per,2)+'</td><td class="r">'+(a.aov>0?money(a.aov):'—')+'</td>'+
-    '<td class="r">'+(a.aov>0?money(a.gmv):'—')+'</td><td class="r">'+(a.aov>0?money(a.pv):'—')+'</td></tr>';
+    '<td class="r">'+fmt(a.per,2)+'</td><td class="r">'+(a.aov>0?money(a.pv):'—')+'</td>'+
+    '<td class="r">'+(a.aov>0?money(a.gmv):'—')+'</td></tr>';
 }
 function reportPoints(latest,st,curW){
   var a=st.all,p=[];
   p.push('客流 <b>'+a.traffic+'</b> 人：老粉 '+a.oldCnt+'（'+pct(a.oldShare)+'）、新粉 '+a.newCnt+'（'+pct(a.newShare)+'）。');
   p.push('成交 <b>'+a.dlP+'</b> 人，成交率 <b>'+pct(a.conv)+'</b>；老粉 '+pct(st.old.conv)+'、新粉 '+pct(st.new.conv)+'。');
   p.push('开单 '+a.ord+' 单、成交 '+a.dl+' 单、未付款 '+a.unpaidU+' 单；客单量 '+fmt(a.per,2)+' 单/人。');
-  if(a.aov>0)p.push('业绩 <b>'+money(a.gmv)+'</b>（'+a.dl+' 单 × '+money(a.aov)+'），每人下单均价 <b>'+money(a.pv)+'</b>。');
-  else p.push('客单价未填，业绩与每人下单均价待算。');
+  if(a.aov>0)p.push('业绩 <b>'+money(a.gmv)+'</b>（客单总价 '+money(a.gmv)+' ÷ 客单总量 '+a.dl+' 单），每单均价 <b>'+money(a.pv)+'</b>。');
+  else p.push('客单价未填，业绩与每单均价待算。');
   p.push('互动量 '+a.inter+'（赞 '+a.likes+' / 评 '+a.comments+' / 转 '+a.shares+'）。');
   if(curW)p.push('本周（'+mmdd(curW.start)+'–'+mmdd(curW.end)+'）客流 '+curW.agg.traffic+' 人、成交 '+curW.agg.dlP+' 人、成交率 '+pct(curW.agg.conv)+'。');
   if(curW&&curW.stat.missing)p.push('本周有 '+curW.stat.missing+' 天没客单价（客户金额也空），这几天业绩按 0 计。');
@@ -547,8 +548,16 @@ function reportPoints(latest,st,curW){
 
 /* ===== 每日 ===== */
 var editingDay=null;
+function pickStore(){
+  var best='',bd='';
+  STORE_IDS.forEach(function(x){var a=daysOf(x);var d=a.length?a[a.length-1].date:'';if(d>bd){bd=d;best=x;}});
+  return best||STORE_IDS[0];
+}
 function viewDaily(){
-  var store=ui.store==='all'?ui.dailyStore:ui.store;
+  var hint='';
+  var store=ui.store;
+  if(store==='all'){store=pickStore();hint='<span class="muted">全部店铺 · 明细先看 '+STORE_LABEL[store]+'，可在顶部切换</span>';}
+  ui.dailyStore=store;
   var arr=daysOf(store);
   if(!arr.length)return '<div class="card empty"><h3>'+STORE_LABEL[store]+' 还没有数据</h3><p>新增一天，或导入每日 Excel。</p>'+
     '<p><button class="btn primary" data-action="day-new">＋ 新增一天</button> <button class="btn" data-action="import">导入 Excel</button></p></div>';
@@ -560,10 +569,9 @@ function viewDaily(){
   var h='';
   h+='<div class="card daybar">'+
     '<div class="dl">'+
-      '<div class="seg">'+STORE_IDS.map(function(s){return '<button data-action="daily-store" data-store="'+s+'" class="'+(s===store?'on':'')+'">'+STORE_LABEL[s]+'</button>';}).join('')+'</div>'+
       '<input type="date" value="'+day.date+'" data-field="date">'+
       '<button class="iconbtn" data-action="day-prev">←</button><button class="iconbtn" data-action="day-next">→</button>'+
-      '<button class="btn" data-action="day-new">＋ 新增一天</button>'+
+      '<button class="btn" data-action="day-new">＋ 新增一天</button>'+hint+
     '</div>'+
     '<div class="dl no-print"><button class="btn" data-action="import">导入 Excel</button>'+
     '<button class="btn" data-action="export">导出 Excel</button><button class="btn" data-action="print">打印</button></div></div>';
@@ -605,7 +613,7 @@ function custTable(type){
     var up=Math.max(0,Math.round(ord)-Math.round(dl));
     var amt=sumPrice(x.p),raw=String(x.p||'');
     h+='<tr data-cid="'+x.id+'"><td class="c muted">'+(i+1)+'</td>'+
-      '<td><input class="cell" data-field="name" data-id="'+x.id+'" value="'+esc(x.name)+'" placeholder="昵称"></td>'+
+      '<td><input class="cell" data-field="name" data-id="'+x.id+'" title="'+esc(x.name)+'" value="'+esc(x.name)+'" placeholder="昵称"></td>'+
       '<td><input class="cell num" type="number" min="0" step="1" data-field="orders" data-id="'+x.id+'" value="'+Math.round(ord)+'"></td>'+
       '<td><input class="cell num" type="number" min="0" step="1" data-field="deals" data-id="'+x.id+'" value="'+Math.round(dl)+'"></td>'+
       '<td class="r num" data-calc="conv">'+pct(ord?Math.min(dl,ord)/ord:0)+'</td>'+
@@ -628,7 +636,7 @@ function issueMini(){
         '<i data-action="issue-img-del" data-id="'+x.id+'" data-i="'+i+'">×</i></span>';
     }).join('');
     h+='<tr><td><input class="cell" type="date" data-field="date" data-iid="'+x.id+'" value="'+x.date+'"></td>'+
-      '<td><input class="cell" data-field="name" data-iid="'+x.id+'" value="'+esc(x.name||'')+'" placeholder="昵称"></td>'+
+      '<td><input class="cell" data-field="name" data-iid="'+x.id+'" title="'+esc(x.name||'')+'" value="'+esc(x.name||'')+'" placeholder="昵称"></td>'+
       '<td><select class="cell" data-field="type" data-iid="'+x.id+'">'+
         ['多开单未付款','黑粉','AI粉','黑粉/AI','其他'].map(function(t){return '<option'+(x.type===t?' selected':'')+'>'+t+'</option>';}).join('')+
       '</select></td>'+
@@ -778,8 +786,333 @@ function viewWeekly(){
   return h;
 }
 
+
+/* ===== 数据分析：目标与趋势 ===== */
+function monthOf(ds){return String(ds).slice(0,7);}
+function daysInMonth(ym){var a=ym.split('-');return new Date(+a[0],+a[1],0).getDate();}
+function goalOf(ym,scope){var m=(state.goals||{})[ym]||{};return num(m[scope]);}
+function setGoal(ym,scope,v){state.goals=state.goals||{};state.goals[ym]=state.goals[ym]||{};state.goals[ym][scope]=Math.max(0,num(v));}
+function vbar(items,opt){
+  opt=opt||{};
+  var mx=0;items.forEach(function(i){if(i.value>mx)mx=i.value;});
+  if(mx<=0)mx=1;
+  var H=opt.h||118;
+  return '<div class="bars" style="height:'+(H+52)+'px;gap:10px">'+items.map(function(i){
+    var hp=Math.max(3,Math.round(i.value/mx*H));
+    return '<div class="bar"><div class="n" style="font-size:12.5px">'+i.text+'</div>'+
+      '<div class="col" style="height:'+hp+'px;background:'+(i.color||'#3A63F3')+';max-width:64px"></div>'+
+      '<div class="lb" style="font-size:11px">'+i.label+'</div></div>';
+  }).join('')+'</div>';
+}
+function ols(ys){
+  var n=ys.length;if(n<2)return null;
+  var sx=0,sy=0,sxx=0,sxy=0,i;
+  for(i=0;i<n;i++){sx+=i;sy+=ys[i];sxx+=i*i;sxy+=i*ys[i];}
+  var den=n*sxx-sx*sx;if(!den)return null;
+  var b=(n*sxy-sx*sy)/den,a=(sy-b*sx)/n,pred=a+b*n,res=0;
+  for(i=0;i<n;i++){var e=ys[i]-(a+b*i);res+=e*e;}
+  var sd=Math.sqrt(res/n);
+  return {pred:Math.max(0,pred),sd:sd,n:n};
+}
+function custIndex(stores){
+  var map={};
+  stores.forEach(function(s){
+    daysOf(s).forEach(function(d){
+      (d.customers||[]).forEach(function(c){
+        var nm=String(c.name||'').trim();if(!nm)return;
+        var k=nm.toLowerCase().replace(/[\s\u3000._\-,，·!！?？'"“”‘’]/g,'');
+        if(!k)return;
+        var o=map[k]||(map[k]={name:nm,dates:{},buy:{},orders:0,deals:0,amt:0,type:{},stores:{}});
+        o.dates[d.date]=1;o.stores[s]=1;
+        o.orders+=Math.max(0,num(c.orders));
+        var dl=Math.max(0,num(c.deals));o.deals+=dl;
+        o.amt+=sumPrice(c.p);
+        if(dl>0)o.buy[d.date]=1;
+        if(!o.type[d.date])o.type[d.date]=(c.type==='new'?'new':'old');
+      });
+    });
+  });
+  return map;
+}
+function custStats(stores,idx){
+  var keys=Object.keys(idx),dates=allDates(stores),latest=dates[0]||'';
+  var wk=latest?weekStartOf(latest):'',wkEnd=latest?weekEndOf(wk):'';
+  var total=keys.length,buyers=0,rep=0,n2o=0,newWeek=0,backWeek=0,rows=[];
+  keys.forEach(function(k){
+    var o=idx[k],ds=Object.keys(o.dates).sort(),pd=Object.keys(o.buy).sort();
+    if(pd.length)buyers++;
+    if(pd.length>=2)rep++;
+    var first=ds[0];
+    var sawOld=ds.some(function(x){return o.type[x]==='old';});
+    if(o.type[first]==='new'&&sawOld)n2o++;
+    if(first>=wk&&first<=wkEnd)newWeek++;
+    else if(ds.some(function(x){return x>=wk&&x<=wkEnd;}))backWeek++;
+    rows.push({name:o.name,days:ds.length,first:first,dl:o.deals,amt:o.amt});
+  });
+  rows.sort(function(a,b){if(b.days!==a.days)return b.days-a.days;return b.dl-a.dl;});
+  return {total:total,buyers:buyers,rep:rep,repRate:buyers?rep/buyers:0,n2o:n2o,
+    n2oRate:total?n2o/total:0,newWeek:newWeek,backWeek:backWeek,rows:rows.slice(0,10),
+    wkStart:wk,wkEnd:wkEnd};
+}
+function retention(stores,idx){
+  var keys=Object.keys(idx),latest=allDates(stores)[0]||'';
+  return [7,14,30].map(function(off){
+    var base=0,kept=0;
+    keys.forEach(function(k){
+      var ds=Object.keys(idx[k].dates).sort(),f=ds[0],due=addDays(f,off);
+      if(due>latest)return;
+      base++;
+      if(ds.some(function(x){return x>=due;}))kept++;
+    });
+    return {off:off,base:base,kept:kept,rate:base?kept/base:0};
+  });
+}
+function profileStatDedup(entries){
+  var map={},ord=0;
+  entries.forEach(function(e){
+    ((e.day&&e.day.customers)||[]).forEach(function(c){
+      var k=nameKey(c.name);
+      if(!k){k='#anon'+(ord++);}
+      var o=map[k]||(map[k]={cat:'',it:''});
+      if(!o.cat&&c.cat)o.cat=c.cat;
+      if(!o.it&&c.it)o.it=c.it;
+    });
+  });
+  var cat={},it={},tagged=0,total=0;
+  Object.keys(map).forEach(function(k){
+    var o=map[k];total++;
+    if(!(o.cat||o.it))return;
+    tagged++;
+    if(o.cat)cat[o.cat]=(cat[o.cat]||0)+1;
+    if(o.it)it[o.it]=(it[o.it]||0)+1;
+  });
+  return {cat:cat,it:it,tagged:tagged,total:total};
+}
+function profileCardDedup(entries,label){
+  var p=profileStatDedup(entries);
+  var head='<div class="sec-h"><h2>'+label+'客户画像</h2><span class="muted">按客户去重，一人只算一次 · 已标 '+p.tagged+' / 共 '+p.total+' 人</span></div>';
+  if(!p.tagged)
+    return '<div class="sec card">'+head+'<div class="muted" style="padding:10px 0 4px">这个月还没有画像标记。到「每日数据」点客户那一行的「画像」，勾选想买的品类和互动方式，这里自动汇总。</div></div>';
+  var h=head+'<div class="grid2" style="margin-top:2px">'+
+    '<div><div class="muted" style="margin-bottom:6px">想买的品类</div>'+profBars(p.cat,PROD,p.tagged)+'</div>'+
+    '<div><div class="muted" style="margin-bottom:6px">互动方式</div>'+profBars(p.it,INTS,p.tagged)+'</div></div>';
+  var ck=Object.keys(p.cat).sort(function(a,b){return p.cat[b]-p.cat[a];})[0];
+  var ik=Object.keys(p.it).sort(function(a,b){return p.it[b]-p.it[a];})[0];
+  var line=[];
+  if(ck)line.push('问得最多的是 <b>'+ck+'</b>（'+p.cat[ck]+' 人，占已标 '+pct(p.cat[ck]/p.tagged)+'）');
+  if(ik)line.push('互动以 <b>'+ik+'</b> 为主（'+p.it[ik]+' 人，占 '+pct(p.it[ik]/p.tagged)+'）');
+  if(line.length)h+='<div class="muted" style="margin-top:10px;border-top:1px dashed #E6EAF2;padding-top:8px">'+line.join('；')+'。</div>';
+  return '<div class="sec card">'+h+'</div>';
+}
+
+function viewAnaly(){
+  var stores=scopeStores(),entries=allEntries(stores),dates=allDates(stores);
+  if(!entries.length)return '<div class="card empty"><h3>还没有数据</h3><p>先去「每日数据」录入或导入 Excel。</p></div>';
+  var latest=dates[0],ym=monthOf(latest),scope=ui.store;
+  var mEnt=entries.filter(function(e){return monthOf(e.day.date)===ym;});
+  var dayCount=mEnt.length,actual=0;
+  mEnt.forEach(function(e){actual+=dayStat(e.day).all.gmv;});
+  var goal=goalOf(ym,scope);
+  var d=parseDate(latest).getDate(),dim=daysInMonth(ym);
+  var daily=dayCount?actual/dayCount:0;
+  var rw=buildWeeks(stores).slice(0,4);
+  var wkSum=0;rw.forEach(function(w){wkSum+=w.agg.gmv;});
+  var wkAvg=rw.length?wkSum/rw.length:0;
+  var proj=actual+wkAvg*Math.max(0,dim-d)/7;
+  var rate=goal?actual/goal:0;
+  var h='';
+  h+='<div class="card"><div class="sec-h"><h2>本月目标 · '+ym+'</h2><span class="muted">'+(scope==='all'?'全部店铺':STORE_LABEL[scope])+'</span></div>'+
+    '<div class="fields"><div class="field"><label>业绩目标（$）</label>'+
+    '<input type="number" min="0" step="100" data-field="goal" value="'+(goal||'')+'" placeholder="填本月目标"></div></div>'+
+    '<div class="meter" style="margin-top:12px;height:12px"><i style="width:'+Math.min(100,rate*100)+'%;background:linear-gradient(90deg,#3A63F3,#22B99A)"></i></div>'+
+    '<div class="muted" style="margin-top:6px">已达成 <b style="color:#101828">'+money(actual)+'</b> / '+(goal?money(goal):'目标未填')+'　'+pct(rate)+'</div>'+
+    '<div class="kpis" style="margin-top:12px">'+
+      kpi('已达成',goal?pct(rate):'—',goal?'占月度目标':'先填目标')+
+      kpi('日均业绩',money(daily),dayCount+' 个数据日')+
+      kpi('预测月底',money(proj),'近 '+rw.length+' 周周均 '+money(wkAvg))+
+      kpi('剩余天数',Math.max(0,dim-d)+'<small>天</small>','本月已过 '+d+' 天')+
+      kpi(goal?(proj>=goal?'预计超出':'预计缺口'):'还差多少',goal?money(Math.abs(proj-goal)):'—',goal?'预测 − 目标':'填目标后自动算')+
+    '</div></div>';
+
+  var weeks=buildWeeks(stores).slice(0,6).reverse();
+  if(weeks.length){
+    var names=weeks.map(function(w){return '第'+w.no+'周';});
+    h+='<div class="sec grid2">'+
+      '<div class="card"><div class="sec-h"><h2>每周客流</h2><span class="muted">最近 '+weeks.length+' 周</span></div>'+
+        vbar(weeks.map(function(w,i){return {label:names[i],value:w.agg.traffic,text:fmt(w.agg.traffic),color:COLOR.old};}))+'</div>'+
+      '<div class="card"><div class="sec-h"><h2>每周业绩</h2><span class="muted">最近 '+weeks.length+' 周</span></div>'+
+        vbar(weeks.map(function(w,i){return {label:names[i],value:w.agg.gmv,text:money(w.agg.gmv),color:COLOR.new};}))+'</div></div>';
+  }
+
+  if(weeks.length>=2){
+    var ft=ols(weeks.map(function(w){return w.agg.traffic;}));
+    var fg=ols(weeks.map(function(w){return w.agg.gmv;}));
+    var lastW=weeks[weeks.length-1],prevW=weeks[weeks.length-2];
+    var pt,pg;
+    if(weeks.length<3){pt=(lastW.agg.traffic+prevW.agg.traffic)/2;pg=(lastW.agg.gmv+prevW.agg.gmv)/2;}
+    else{pt=ft?ft.pred:lastW.agg.traffic;pg=fg?fg.pred:lastW.agg.gmv;}
+    var et=Math.max(ft?ft.sd:0,pt*0.2),eg=Math.max(fg?fg.sd:0,pg*0.2);
+    if(et<1)et=Math.max(pt*0.3,1);
+    if(eg<1)eg=Math.max(pg*0.3,1);
+    var nextStart=addDays(lastW.start,7);
+    h+='<div class="sec card"><div class="sec-h"><h2>下周预测</h2><span class="muted">'+mmdd(nextStart)+'–'+mmdd(addDays(nextStart,6))+' · '+(weeks.length<3?'按最近两周平均':'按最近 '+weeks.length+' 周线性趋势')+'</span></div>'+
+      '<div class="kpis">'+
+        kpi('下周客流',fmt(pt,0)+'<small>人</small>','区间 '+fmt(Math.max(0,pt-et),0)+'–'+fmt(pt+et,0)+' 人')+
+        kpi('下周业绩',money(pg),'区间 '+money(Math.max(0,pg-eg))+'–'+money(pg+eg))+
+        kpi('参考周客流',fmt(lastW.agg.traffic)+'<small>人</small>','第'+lastW.no+'周实际')+
+        kpi('参考周业绩',money(lastW.agg.gmv),'成交率 '+pct(lastW.agg.conv))+
+      '</div>'+
+      '<div class="muted" style="margin-top:8px">样本只有 '+weeks.length+' 周，数字偏“方向参考”，数据累积到 4 周以上会稳很多。</div></div>';
+  }
+
+  var idx=custIndex(stores),cs=custStats(stores,idx),rt=retention(stores,idx);
+  h+='<div class="sec card"><div class="sec-h"><h2>客户资产</h2><span class="muted">同名客户跨天合并（忽略空格/大小写）</span></div>'+
+    '<div class="kpis">'+
+      kpi('累计客户',fmt(cs.total)+'<small>人</small>','去重后')+
+      kpi('购买客户',fmt(cs.buyers)+'<small>人</small>','买过至少 1 天')+
+      kpi('复购客户',fmt(cs.rep)+'<small>人</small>','买过 ≥2 天')+
+      kpi('复购率',pct(cs.repRate),'复购 ÷ 购买客户')+
+      kpi('本周新增',fmt(cs.newWeek)+'<small>人</small>',cs.wkStart?mmdd(cs.wkStart)+'–'+mmdd(cs.wkEnd):'—')+
+      kpi('本周回访',fmt(cs.backWeek)+'<small>人</small>','以前来过又来')+
+      kpi('新粉转老粉',fmt(cs.n2o)+'<small>人</small>','占比 '+pct(cs.n2oRate))+
+    '</div></div>';
+
+  h+=profileCardDedup(mEnt,'本月 ');
+
+  var rtEmpty=!rt.some(function(x){return x.base>0;});
+  h+='<div class="sec grid2">'+
+    '<div class="card"><div class="sec-h"><h2>30 天留存</h2><span class="muted">首次出现后第 N 天还回来</span></div>'+
+      (rtEmpty
+        ? '<div class="empty" style="padding:34px 10px"><h3 style="font-size:13.5px">样本还不够</h3><p style="margin:0;font-size:12px">客户首次出现要满 7 / 14 / 30 天才能算留存，数据攒够自动显示。</p></div>'
+        : vbar(rt.map(function(x){return {label:x.off+' 天后',value:x.kept,text:pct(x.rate,0),color:'#7A5CF0'};}))+
+          '<div class="muted" style="margin-top:4px">样本：'+rt.map(function(x){return x.off+'天 '+x.base+' 人';}).join(' · ')+'</div>')+
+    '</div>'+
+    '<div class="card pad0"><div class="sec-h" style="padding:13px 14px 0;margin:0"><h2>回访最多</h2><span class="muted">出现天数 Top 10</span></div>'+
+      '<div class="tbl-wrap"><table style="margin-top:8px"><thead><tr><th style="width:26px">#</th><th>客户</th><th class="r" style="width:52px">出现</th><th class="r" style="width:54px">成交单</th><th class="r" style="width:70px">金额</th><th class="r" style="width:66px">首见</th></tr></thead><tbody>'+
+      (cs.rows.length?cs.rows.map(function(r,i){
+        return '<tr><td class="c muted">'+(i+1)+'</td><td>'+esc(r.name)+'</td><td class="r">'+r.days+' 天</td><td class="r">'+r.dl+'</td>'+
+          '<td class="r">'+(r.amt?money(r.amt):'—')+'</td><td class="r muted">'+mmdd(r.first)+'</td></tr>';
+      }).join(''):'<tr><td colspan="6"><div style="padding:18px;text-align:center;color:#98A2B3">还没有客户数据</div></td></tr>')+
+      '</tbody></table></div></div></div>';
+  return h;
+}
+
+/* ===== 月度汇总 ===== */
+function monthLabel(ym){return ym.slice(0,4)+' 年 '+ym.slice(5,7)+' 月';}
+function monthList(){
+  var set={};allEntries(STORE_IDS).forEach(function(e){set[e.day.date.slice(0,7)]=1;});
+  return Object.keys(set).sort().reverse();
+}
+function monthEntriesOf(store,ym){
+  return daysOf(store).filter(function(d){return d.date.slice(0,7)===ym;})
+    .map(function(d){return {store:store,day:d};});
+}
+function dayTrafficAll(ds){
+  var t=0;STORE_IDS.forEach(function(s){var d=findDay(s,ds);if(d)t+=groups(d).all.cnt;});
+  return t;
+}
+function viewMonthly(){
+  var ms=monthList();
+  if(!ms.length)return '<div class="card empty"><h3>还没有数据</h3><p>先去「每日数据」录入或导入 Excel。</p></div>';
+  var ym=(ui.month&&ms.indexOf(ui.month)>=0)?ui.month:ms[0];
+  var allEnt=[];
+  STORE_IDS.forEach(function(s){allEnt=allEnt.concat(monthEntriesOf(s,ym));});
+  var scoped=(ui.store==='all')?allEnt:monthEntriesOf(ui.store,ym);
+  var who=(ui.store==='all')?allLabel():STORE_LABEL[ui.store];
+  var h='';
+  h+='<div class="card" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">'+
+    '<div><div class="muted">统计月份</div><div style="font-size:15px;font-weight:700;margin-top:2px">'+monthLabel(ym)+' · '+who+'</div></div>'+
+    '<div class="seg no-print">'+ms.slice(0,8).map(function(m){return '<button data-action="month" data-month="'+m+'" class="'+(m===ym?'on':'')+'">'+m.slice(5,7)+' 月</button>';}).join('')+'</div></div>';
+  if(!scoped.length)
+    return h+'<div class="sec card empty"><h3>'+who+' 在 '+monthLabel(ym)+' 没有数据</h3><p>换个月份，或去「每日数据」补录。</p></div>';
+
+  var stat=rangeStat(scoped),a=stat.all;
+  h+='<div class="kpis">'+
+    kpi('客流',fmt(a.traffic)+'<small>人</small>','老粉 '+a.oldCnt+' · 新粉 '+a.newCnt+' · 日均 '+fmt(stat.dayCount?a.traffic/stat.dayCount:0,1))+
+    kpi('成交人数',fmt(a.dlP)+'<small>人</small>',stat.dayCount+' 个数据日')+
+    kpi('成交率',pct(a.conv),a.dlP+' ÷ '+a.traffic)+
+    kpi('单量',fmt(a.dl)+'<small>单</small>','客单量 '+fmt(a.per,2)+' 单/人')+
+    kpi('业绩',money(a.gmv),a.dl+' 单 × '+money(a.aov))+
+    kpi('每单均价',money(a.pv),'客单总价 ÷ 客单总量')+
+    kpi('点赞',fmt(a.likes),'互动合计 '+fmt(a.inter))+
+    kpi('评论',fmt(a.comments),'转发 '+fmt(a.shares))+
+  '</div>';
+
+  // 店铺对比
+  if(ui.store==='all'){
+    var tot={traffic:0,gmv:0},rows=[];
+    STORE_IDS.forEach(function(s){
+      var e=monthEntriesOf(s,ym);if(!e.length)return;
+      var x=rangeStat(e),g=x.all;
+      tot.traffic+=g.traffic;tot.gmv+=g.gmv;
+      rows.push({store:s,days:e.length,stat:x});
+    });
+    rows.sort(function(p,q){return q.stat.all.gmv-p.stat.all.gmv;});
+    h+='<div class="sec card pad0"><div class="sec-h" style="padding:14px 16px 0;margin:0"><h2>店铺月度对比</h2><span class="muted">'+monthLabel(ym)+' · 占比＝该店 ÷ 全店</span></div>'+
+      '<div class="tbl-wrap"><table style="margin-top:8px"><thead><tr><th>店铺</th><th class="r">天数</th><th class="r">客流</th><th class="r">客流占比</th><th class="r">成交人数</th><th class="r">成交率</th><th class="r">单量</th><th class="r">业绩</th><th class="r">业绩占比</th><th class="r">点赞</th><th class="r">评论</th></tr></thead><tbody>'+
+      rows.map(function(r){var g=r.stat.all;
+        return '<tr><td>'+STORE_LABEL[r.store]+'</td><td class="r">'+r.days+'</td><td class="r">'+fmt(g.traffic)+'</td>'+
+          '<td class="r">'+pct(tot.traffic?g.traffic/tot.traffic:0)+'</td>'+
+          '<td class="r">'+fmt(g.dlP)+'</td><td class="r">'+pct(g.conv)+'</td><td class="r">'+fmt(g.dl)+'</td>'+
+          '<td class="r">'+money(g.gmv)+'</td><td class="r">'+pct(tot.gmv?g.gmv/tot.gmv:0)+'</td>'+
+          '<td class="r">'+fmt(g.likes)+'</td><td class="r">'+fmt(g.comments)+'</td></tr>';
+      }).join('')+
+      '<tr style="background:#FAFBFC;font-weight:700"><td>全店合计</td><td class="r">'+rows.reduce(function(n,r){return n+r.days;},0)+'</td>'+
+        '<td class="r">'+fmt(tot.traffic)+'</td><td class="r">100.0%</td><td class="r">'+fmt(a.dlP)+'</td><td class="r">'+pct(a.conv)+'</td>'+
+        '<td class="r">'+fmt(a.dl)+'</td><td class="r">'+money(tot.gmv)+'</td><td class="r">100.0%</td>'+
+        '<td class="r">'+fmt(a.likes)+'</td><td class="r">'+fmt(a.comments)+'</td></tr>'+
+      '</tbody></table></div></div>';
+  }
+
+  // 每日明细
+  var datesM={};
+  scoped.forEach(function(e){datesM[e.day.date]=1;});
+  var dl=Object.keys(datesM).sort();
+  var monthTraffic=a.traffic;
+  var shareNote=(ui.store==='all')?'占比＝该日 ÷ 当月合计':'占比＝该店该日 ÷ 全店当日';
+  var body=dl.map(function(ds){
+    var es=(ui.store==='all')?entriesOn(ds,STORE_IDS):[{store:ui.store,day:findDay(ui.store,ds)}];
+    es=es.filter(function(x){return x.day;});
+    var x=rangeStat(es),g=x.all;
+    var den=(ui.store==='all')?monthTraffic:dayTrafficAll(ds);
+    return '<tr><td>'+mmdd(ds)+'</td><td class="muted">'+weekdayCN(ds)+'</td>'+
+      '<td class="r">'+g.oldCnt+'</td><td class="r">'+g.newCnt+'</td>'+
+      '<td class="r">'+fmt(g.traffic)+'</td><td class="r">'+pct(den?g.traffic/den:0)+
+        ((ui.store==='all')?'':'<br><span class="muted" style="font-size:10.5px">占月 '+pct(monthTraffic?g.traffic/monthTraffic:0)+'</span>')+'</td>'+
+      '<td class="r">'+fmt(g.dlP)+'</td><td class="r">'+pct(g.conv)+'</td><td class="r">'+fmt(g.dl)+'</td>'+
+      '<td class="r">'+fmt(g.likes)+'</td><td class="r">'+fmt(g.comments)+'</td><td class="r">'+money(g.gmv)+'</td></tr>';
+  }).join('');
+  h+='<div class="sec card pad0"><div class="sec-h" style="padding:14px 16px 0;margin:0"><h2>每日明细</h2><span class="muted">'+shareNote+'</span></div>'+
+    '<div class="tbl-wrap" style="max-height:520px;overflow:auto"><table style="margin-top:8px"><thead><tr><th>日期</th><th>星期</th><th class="r">老粉</th><th class="r">新粉</th><th class="r">客流</th><th class="r">客流占比</th><th class="r">成交人数</th><th class="r">成交率</th><th class="r">单量</th><th class="r">点赞</th><th class="r">评论</th><th class="r">业绩</th></tr></thead><tbody>'+
+    body+
+    '<tr style="background:#FAFBFC;font-weight:700"><td colspan="2">合计</td><td class="r">'+a.oldCnt+'</td><td class="r">'+a.newCnt+'</td><td class="r">'+fmt(a.traffic)+'</td><td class="r">100.0%</td>'+
+      '<td class="r">'+fmt(a.dlP)+'</td><td class="r">'+pct(a.conv)+'</td><td class="r">'+fmt(a.dl)+'</td><td class="r">'+fmt(a.likes)+'</td><td class="r">'+fmt(a.comments)+'</td><td class="r">'+money(a.gmv)+'</td></tr>'+
+    '</tbody></table></div></div>';
+
+  // 走势
+  if(dl.length>=2){
+    var asc=dl.slice().sort();
+    h+='<div class="sec grid2">'+
+      '<div class="card"><div class="sec-h"><h2>每日客流</h2><span class="muted">按日期</span></div>'+
+        vbar(asc.map(function(ds){
+          var es=(ui.store==='all')?entriesOn(ds,STORE_IDS):[{store:ui.store,day:findDay(ui.store,ds)}];
+          es=es.filter(function(x){return x.day;});
+          var t=rangeStat(es).all.traffic;
+          return {label:String(+ds.slice(8,10))+'日',value:t,text:fmt(t),color:COLOR.old};
+        }))+'</div>'+
+      '<div class="card"><div class="sec-h"><h2>每日业绩</h2><span class="muted">按日期</span></div>'+
+        vbar(asc.map(function(ds){
+          var es=(ui.store==='all')?entriesOn(ds,STORE_IDS):[{store:ui.store,day:findDay(ui.store,ds)}];
+          es=es.filter(function(x){return x.day;});
+          var g=rangeStat(es).all.gmv;
+          return {label:String(+ds.slice(8,10))+'日',value:g,text:money(g),color:COLOR.new};
+        }))+'</div></div>';
+  }
+  return h;
+}
+
 /* ===== 渲染 ===== */
-var ui={tab:'overview',store:'all',dailyStore:'yw13',scope:'all',day:{yw13:null,yw11:null}};
+var ui={tab:'overview',store:'all',dailyStore:'yw13',scope:'all',month:null,day:{yw13:null,yw11:null}};
 function segHTML(){
   return [['all','全部']].concat(STORE_IDS.map(function(x){return [x,STORE_LABEL[x]];})).map(function(it){
     return '<button data-action="store" data-store="'+it[0]+'" class="'+(ui.store===it[0]?'on':'')+'">'+it[1]+'</button>';}).join('');
@@ -790,7 +1123,7 @@ function render(){
   document.getElementById('storeSeg').innerHTML=segHTML();
   document.getElementById('tabs').innerHTML=tabsHTML();
   var app=document.getElementById('app'),b='';
-  if(ui.tab==='daily')b=viewDaily();else if(ui.tab==='weekly')b=viewWeekly();else b=viewOverview();
+  if(ui.tab==='daily')b=viewDaily();else if(ui.tab==='weekly')b=viewWeekly();else if(ui.tab==='month')b=viewMonthly();else if(ui.tab==='analy')b=viewAnaly();else b=viewOverview();
   app.innerHTML=b;
 }
 
@@ -910,13 +1243,13 @@ function syncFolder(){
 function exportExcel(){
   if(!window.XLSX){toast('导出组件未加载，请联网后重试');return;}
   var wb=XLSX.utils.book_new();
-  var h1=['日期','店铺','场次','点赞','评论','转发','客单价','客流','老粉','新粉','开单量','成交量','成交人数','开单人数','成交率','客单量','未付款单','业绩','每人下单均价'];
+  var h1=['日期','店铺','场次','点赞','评论','转发','每单均价','客流','老粉','新粉','开单量','成交量','成交人数','开单人数','成交率','客单量','未付款单','业绩'];
   var r1=[];
   STORE_IDS.forEach(function(s){daysOf(s).forEach(function(d){var x=dayStat(d).all;
     r1.push([d.date,STORE_LABEL[s],d.session||'',x.likes,x.comments,x.shares,x.aov,x.traffic,x.oldCnt,x.newCnt,x.ord,x.dl,x.dlP,x.opP,pct(x.conv),Math.round(x.per*100)/100,x.unpaidU,
-      x.aov>0?Math.round(x.gmv*100)/100:'',x.aov>0?Math.round(x.pv*100)/100:'']);});});
+      x.aov>0?Math.round(x.gmv*100)/100:'']);});});
   var ws1=XLSX.utils.aoa_to_sheet([h1].concat(r1));
-  ws1['!cols']=[{wch:11},{wch:10},{wch:26},{wch:7},{wch:7},{wch:7},{wch:9},{wch:7},{wch:7},{wch:7},{wch:8},{wch:8},{wch:9},{wch:9},{wch:9},{wch:8},{wch:9},{wch:11},{wch:13}];
+  ws1['!cols']=[{wch:11},{wch:10},{wch:26},{wch:7},{wch:7},{wch:7},{wch:9},{wch:7},{wch:7},{wch:7},{wch:8},{wch:8},{wch:9},{wch:9},{wch:9},{wch:8},{wch:9},{wch:11}];
   XLSX.utils.book_append_sheet(wb,ws1,'每日汇总');
   var h2=['日期','店铺','类型','客户昵称','开单量','成交量','付款率','客单价','未付款单'];
   var r2=[];
@@ -927,13 +1260,13 @@ function exportExcel(){
   var ws2=XLSX.utils.aoa_to_sheet([h2].concat(r2));
   ws2['!cols']=[{wch:11},{wch:10},{wch:7},{wch:24},{wch:9},{wch:9},{wch:9},{wch:10},{wch:10}];
   XLSX.utils.book_append_sheet(wb,ws2,'客户明细');
-  var h3=['周次','开始','结束','天数','客流','老粉','新粉','成交人数','成交率','客单量','未付款单','业绩','每人下单均价'];
+  var h3=['周次','开始','结束','天数','客流','老粉','新粉','成交人数','成交率','客单量','未付款单','业绩'];
   var r3=[];
   buildWeeks(STORE_IDS).forEach(function(w){var a=w.agg;
     r3.push(['第'+w.no+'周',w.start,w.end,w.stat.dayCount,a.traffic,a.oldCnt,a.newCnt,a.dlP,pct(a.conv),Math.round(a.per*100)/100,a.unpaidU,
-      a.aov>0?Math.round(a.gmv*100)/100:'',a.aov>0?Math.round(a.pv*100)/100:'']);});
+      a.aov>0?Math.round(a.gmv*100)/100:'']);});
   var ws3=XLSX.utils.aoa_to_sheet([h3].concat(r3));
-  ws3['!cols']=[{wch:9},{wch:11},{wch:11},{wch:7},{wch:8},{wch:8},{wch:8},{wch:8},{wch:9},{wch:8},{wch:10},{wch:11},{wch:13}];
+  ws3['!cols']=[{wch:9},{wch:11},{wch:11},{wch:7},{wch:8},{wch:8},{wch:8},{wch:8},{wch:9},{wch:8},{wch:10},{wch:11}];
   XLSX.utils.book_append_sheet(wb,ws3,'周汇总');
   var name='直播数据_'+iso(new Date())+'.xlsx';
   var out=XLSX.write(wb,{bookType:'xlsx',type:'array'});
@@ -975,8 +1308,11 @@ function importModal(){
         var wb=XLSX.read(new Uint8Array(ev.target.result),{type:'array',cellDates:true});
         var got=parseWorkbook(wb);
         if(!got.length){toast('没识别到数据，请确认是源表或本页导出的 Excel');return;}
-        got.forEach(function(d){upsertDay(d);});
+        var touched={};
+        got.forEach(function(d){touched[d.store]=1;upsertDay(d);});
         saveLocal();bg.remove();render();saveFolder(false);toast('已导入 '+got.length+' 天数据');
+        var tk=Object.keys(touched);
+        setTimeout(function(){if(!dupModal(tk))toast('没有发现疑似重名');},300);
       }catch(err){toast('导入失败：'+(err.message||err));}
     };
     fr.readAsArrayBuffer(file);
@@ -1121,6 +1457,111 @@ function upsertDay(d){
   ui.day[d.store]=d.date;
 }
 
+/* ===== 导入后：近似重名提示 ===== */
+function nameKey(s){
+  var t=String(s==null?'':s);
+  if(t.normalize)t=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  return t.toLowerCase().replace(/đ/g,'d').replace(/[^0-9a-z\u4e00-\u9fa5]/g,'');
+}
+function levDist(a,b){
+  var m=a.length,n=b.length,i,j,prev=[],cur=[];
+  if(!m)return n;if(!n)return m;
+  for(j=0;j<=n;j++)prev[j]=j;
+  for(i=1;i<=m;i++){
+    cur=[i];
+    for(j=1;j<=n;j++)cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a.charAt(i-1)===b.charAt(j-1)?0:1));
+    prev=cur.slice();
+  }
+  return prev[n];
+}
+function nameSim(a,b){
+  if(a===b)return 1;
+  var L=Math.max(a.length,b.length);if(!L)return 0;
+  return 1-levDist(a,b)/L;
+}
+function dupGroups(storeIds){
+  var cnt={},disp={};
+  (storeIds&&storeIds.length?storeIds:STORE_IDS).forEach(function(st){
+    daysOf(st).forEach(function(d){((d.customers)||[]).forEach(function(c){
+      var k=nameKey(c.name);if(!k||k.length<3)return;
+      cnt[k]=(cnt[k]||0)+1;
+      disp[k]=disp[k]||{};
+      disp[k][c.name]=(disp[k][c.name]||0)+1;
+    });});
+  });
+  var keys=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a];});
+  var used={},out=[];
+  keys.forEach(function(k){
+    if(used[k])return;
+    used[k]=1;
+    var cl=[k];
+    keys.forEach(function(k2){
+      if(used[k2])return;
+      // 只在「完全相同」或「只差 1 个字母且够长」时归为一组，避免 Nguyen Thi Lan / Linh 这类误判
+      if(levDist(k,k2)<=1&&Math.min(k.length,k2.length)>=5){cl.push(k2);used[k2]=1;}
+    });
+    var names=[];
+    cl.forEach(function(kk){Object.keys(disp[kk]).forEach(function(nm){names.push({name:nm,count:disp[kk][nm]});});});
+    if(names.length<2)return;
+    names.sort(function(a,b){return b.count-a.count||b.name.length-a.name.length;});
+    out.push({names:names,to:names[0].name,on:false});
+  });
+  return out;
+}
+function applyDupMerge(list){
+  var hits=0;
+  list.forEach(function(g){
+    var keys={};g.names.forEach(function(n){keys[nameKey(n.name)]=1;});
+    STORE_IDS.forEach(function(st){
+      daysOf(st).forEach(function(d){((d.customers)||[]).forEach(function(c){
+        if(c.name!==g.to&&keys[nameKey(c.name)]){c.name=g.to;hits++;}
+      });});
+    });
+    (state.issues||[]).forEach(function(it){
+      if(it.name&&it.name!==g.to&&keys[nameKey(it.name)]){it.name=g.to;hits++;}
+    });
+  });
+  if(hits){saveLocal();render();}
+  return hits;
+}
+function dupModal(storeIds){
+  var gs=dupGroups(storeIds);
+  if(!gs.length){return false;}
+  var bg=openModal('疑似重名 · 共 '+gs.length+' 组',
+    '<div class="mini-note" style="font-size:12px;color:#475467;line-height:1.7">这些名字只差空格、大小写、重音符号或一两个字母，很可能是同一个人。勾选要合并的组，再点名字选「统一用哪个」。</div>'+
+    '<div style="margin:8px 0 2px"><button class="btn mini" id="dupAll">全选</button> <button class="btn mini" id="dupNone">全不选</button> <span class="muted" id="dupTip" style="font-size:12px"></span></div>'+
+    '<div id="dupList" style="max-height:44vh;overflow:auto"></div>',
+    '<button class="btn" data-close="1">跳过</button><button class="btn primary" id="dupGo">合并所选</button>');
+  function draw(){
+    var box=bg.querySelector('#dupList');
+    box.innerHTML=gs.map(function(g,i){
+      return '<div style="border-top:1px dashed #E6EAF2;padding:9px 0;display:flex;gap:8px;align-items:flex-start'+(g.on?'':';opacity:.72')+'">'+
+        '<input type="checkbox" data-g="'+i+'" class="dupck" style="margin-top:4px"'+(g.on?' checked':'')+'>'+
+        '<div style="flex:1"><div class="chips" style="margin-top:0">'+g.names.map(function(n){
+          return '<button class="chipbtn'+(n.name===g.to?' on':'')+'" data-g="'+i+'" data-pick="'+esc(n.name)+'">'+esc(n.name)+' <span class="muted">'+n.count+'</span></button>';
+        }).join('')+'</div></div></div>';
+    }).join('');
+    var on=gs.filter(function(g){return g.on;}).length;
+    bg.querySelector('#dupTip').textContent=on?('已选 '+on+' 组，合并后统一用高亮的名字'):'未选任何组';
+  }
+  draw();
+  bg.querySelector('#dupList').onclick=function(e){
+    var b=e.target.closest('[data-pick]');
+    if(b){var i=+b.getAttribute('data-g');gs[i].to=b.getAttribute('data-pick');gs[i].on=true;draw();return;}
+    var ck=e.target.closest('.dupck');
+    if(ck){gs[+ck.getAttribute('data-g')].on=ck.checked;draw();}
+  };
+  bg.querySelector('#dupAll').onclick=function(){gs.forEach(function(g){g.on=true;});draw();};
+  bg.querySelector('#dupNone').onclick=function(){gs.forEach(function(g){g.on=false;});draw();};
+  bg.querySelector('#dupGo').onclick=function(){
+    var sel=gs.filter(function(g){return g.on;});
+    if(!sel.length){bg.remove();return;}
+    var n=applyDupMerge(sel);
+    bg.remove();toast('已合并 '+n+' 条客户名');
+  };
+  return true;
+}
+
 /* ===== 弹窗/工具 ===== */
 function openModal(title,body,foot){
   var bg=document.createElement('div');bg.className='modal-bg';
@@ -1146,7 +1587,8 @@ document.addEventListener('click',function(e){
   if(act==='cloud-later'){cloudBar(false);return;}
   if(act==='tab'){ui.tab=el.getAttribute('data-tab');render();return;}
   if(act==='go-daily'){ui.tab='daily';render();return;}
-  if(act==='store'){ui.store=el.getAttribute('data-store');render();return;}
+  if(act==='store'){ui.store=el.getAttribute('data-store');ui.month=null;render();return;}
+  if(act==='month'){ui.month=el.getAttribute('data-month');render();return;}
   if(act==='daily-store'){ui.dailyStore=el.getAttribute('data-store');ui.store=el.getAttribute('data-store');render();return;}
   if(act==='scope'){ui.scope=el.getAttribute('data-scope');render();return;}
   var store=curStore();
@@ -1210,8 +1652,30 @@ document.addEventListener('click',function(e){
   if(act==='print'){window.print();return;}
   if(act==='copy'){copyText(reportText);return;}
 });
-document.addEventListener('input',function(e){field(e);});
+document.addEventListener('input',function(e){field(e);if(e.target.getAttribute&&e.target.getAttribute('data-field')==='name')showNameTip(e.target);});
 document.addEventListener('change',function(e){field(e);});
+document.addEventListener('focusin',function(e){
+  var t=e.target;
+  if(t.getAttribute&&t.getAttribute('data-field')==='name')showNameTip(t);else hideNameTip();
+});
+document.addEventListener('focusout',function(e){
+  var t=e.target;
+  if(t.getAttribute&&t.getAttribute('data-field')==='name')setTimeout(hideNameTip,120);
+});
+window.addEventListener('scroll',function(){hideNameTip();},true);
+function showNameTip(el){
+  var t=document.getElementById('nameTip');
+  if(!t){t=document.createElement('div');t.id='nameTip';t.className='nametip';document.body.appendChild(t);}
+  var v=el.value||'';
+  if(!v.trim()){t.style.display='none';return;}
+  t.textContent=v;t.style.display='block';
+  var r=el.getBoundingClientRect(),w=t.offsetWidth;
+  var left=Math.max(8,Math.min(r.left,window.innerWidth-w-12));
+  var top=r.bottom+5;
+  if(top+t.offsetHeight>window.innerHeight-8)top=r.top-t.offsetHeight-5;
+  t.style.left=left+'px';t.style.top=top+'px';
+}
+function hideNameTip(){var t=document.getElementById('nameTip');if(t)t.style.display='none';}
 function field(e){
   var el=e.target,f=el.getAttribute&&el.getAttribute('data-field');if(!f)return;
   var iid=el.getAttribute('data-iid');
@@ -1227,6 +1691,11 @@ function field(e){
     var s=curStore();
     if(!findDay(s,el.value)){toast('该日期没有数据');el.value=ui.day[s]||'';return;}
     ui.day[s]=el.value;render();return;
+  }
+  if(f==='goal'){
+    if(e.type!=='change')return;
+    var lu=allDates(scopeStores())[0]||iso(new Date());
+    setGoal(monthOf(lu),ui.store,el.value);saveLocal();render();return;
   }
   if(!editingDay)return;
   if(f==='session'){editingDay.session=el.value;schedule();return;}
@@ -1263,6 +1732,7 @@ function syncUiDay(){
   var had=loadState();
   state=had||EMBED||makeSeed();
   state.issues=state.issues||[];
+  state.goals=state.goals||{};
   if(!state.stores.yw11)state.stores.yw11={days:[]};
   if(!state.stores.yw13)state.stores.yw13={days:[]};
   syncUiDay();
@@ -1282,5 +1752,5 @@ function syncUiDay(){
 </html>
 
 
-//12.8save
+
 
