@@ -182,12 +182,43 @@ var EMBED=null;   /* 若打包了数据，这里会被替换成整份数据 */
 var STORE_IDS=['yw9','yw10','yw11','yw12','yw13'];
 var STORE_LABEL={yw9:'yw9 店',yw10:'yw10 店',yw11:'yw11 店',yw12:'yw12 店',yw13:'yw13 店'};
 var PROD=['手链','吊坠','戒指','耳环','手镯','项链','板料','镯心','水晶','其他'];
-var INTS=['打招呼即走','问商品多','闲聊停留','直接下单','其他'];
+var INTS=['打招呼即走','问商品多','犹豫下单','闲聊停留','直接下单','其他'];
+var BGTS=['高','中','低','全价位'];
 var COLOR={old:'#5B7CFA',new:'#22B99A'};
-function allLabel(){return STORE_IDS.join(' + ');}
-var INT_SHORT={'打招呼即走':'打招呼','问商品多':'问商品','闲聊停留':'闲聊','直接下单':'下单','其他':'其他'};
-function tagLabel(c){var a=[];if(c&&c.cat)a.push(c.cat);if(c&&c.it)a.push(INT_SHORT[c.it]||c.it);return a.length?a.join('·'):'未标';}
-var TABS=[['overview','总览汇报'],['daily','每日数据'],['weekly','每周统计'],['month','月度汇总'],['analy','数据分析']];
+function allLabel(){return '全部店铺';}
+var INT_SHORT={'打招呼即走':'打招呼','问商品多':'问商品','犹豫下单':'犹豫','闲聊停留':'闲聊','直接下单':'下单','其他':'其他'};
+function arrOf(v){return v==null?[]:(Array.isArray(v)?v.filter(Boolean):(v?[String(v)]:[]));}
+function hasTag(c){return !!(c&&(arrOf(c.cat).length||arrOf(c.it).length||c.bg));}
+function tagLabel(c){
+  var a=arrOf(c&&c.cat),b=arrOf(c&&c.it),r=[];
+  if(a.length)r.push(a.slice(0,2).join('/')+(a.length>2?'+':''));
+  if(b.length)r.push(b.map(function(x){return INT_SHORT[x]||x;}).join('/'));
+  if(c&&c.bg)r.push(c.bg);
+  return r.length?r.join('·'):'未标';
+}
+/* 标签库：按客户名记忆，导入/新建时自动套用 */
+function tagStore(){state.tags=state.tags||{};return state.tags;}
+function tagLib(name){var k=nameKey(name);if(!k)return null;return tagStore()[k]||null;}
+function tagApplyOne(c){
+  if(!c||hasTag(c))return false;
+  var t=tagLib(c.name);if(!t)return false;
+  c.cat=arrOf(t.cat);c.it=arrOf(t.it);c.bg=t.bg||'';
+  return true;
+}
+function tagApplyAll(customers){var n=0;(customers||[]).forEach(function(c){if(tagApplyOne(c))n++;});return n;}
+function tagRemember(name,t){
+  var k=nameKey(name);if(!k)return;
+  tagStore()[k]={cat:arrOf(t.cat),it:arrOf(t.it),bg:t.bg||''};
+  STORE_IDS.forEach(function(st){
+    daysOf(st).forEach(function(d){
+      ((d.customers)||[]).forEach(function(c){
+        if(nameKey(c.name)!==k)return;
+        c.cat=arrOf(t.cat);c.it=arrOf(t.it);c.bg=t.bg||'';
+      });
+    });
+  });
+}
+var TABS=[['overview','每日总览'],['daily','每日数据'],['weekly','每周统计'],['month','月度汇总'],['analy','数据分析']];
 
 /* ===== 云端同步（Supabase）=====
  * 一份数据 = live_docs 里 key='main' 的一行，payload 存整份 state
@@ -202,7 +233,8 @@ function setCloud(t,cls){var e=document.getElementById('cloudTag');if(!e)return;
 function sbGet(){return fetch(SB.url+'/rest/v1/live_docs?select=key,payload,updated_at&key=eq.'+SB.doc,{headers:sbHdr(),cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
 function sbPut(obj){return fetch(SB.url+'/rest/v1/live_docs?on_conflict=key',{method:'POST',headers:sbHdr({'Prefer':'resolution=merge-duplicates,return=representation'}),body:JSON.stringify([{key:SB.doc,payload:obj,updated_at:new Date().toISOString()}])}).then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error(t.slice(0,140));});return r.json();});}
 function cacheOnly(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
-function normalizeState(){state.issues=state.issues||[];state.goals=state.goals||{};if(!state.stores)state.stores={};if(!state.stores.yw11)state.stores.yw11={days:[]};if(!state.stores.yw13)state.stores.yw13={days:[]};}
+function normalizeState(){state.issues=state.issues||[];state.goals=state.goals||{};state.tags=state.tags||{};
+  (state.issues||[]).forEach(function(it){if(it.type==='黑粉/AI')it.type='黑粉';});if(!state.stores)state.stores={};if(!state.stores.yw11)state.stores.yw11={days:[]};if(!state.stores.yw13)state.stores.yw13={days:[]};}
 function cloudBar(on,msg){var b=document.getElementById('cloudBar');if(!b)return;if(on){var m=document.getElementById('cbMsg');if(m)m.textContent=msg;b.hidden=false;}else{b.hidden=true;}}
 function cloudPull(silent){
   return sbGet().then(function(rows){
@@ -398,10 +430,12 @@ function dayStat(day){
   r.all.oldCnt=g.old.cnt;r.all.newCnt=g.new.cnt;
   r.all.inter=num(day&&day.likes)+num(day&&day.comments)+num(day&&day.shares);
   r.all.likes=num(day&&day.likes);r.all.comments=num(day&&day.comments);r.all.shares=num(day&&day.shares);
+  r.all.vMax=num(day&&day.vMax);r.all.vAvg=num(day&&day.vAvg);r.all.vMin=num(day&&day.vMin);
   return r;
 }
 function rangeStat(list){
   var sum={old:G(),new:G()},gm={old:0,new:0},missing=0,inter=0,likes=0,comments=0,shares=0;
+  var vMax=0,vMin=0,vAvgSum=0,vAvgN=0;
   list.forEach(function(e){
     var g=groups(e.day),aov=num(e.day.aov);
     ['old','new'].forEach(function(k){
@@ -411,6 +445,10 @@ function rangeStat(list){
     });
     if(!(g.all.amt>0)&&!(aov>0)&&g.all.dl>0)missing++;
     likes+=num(e.day.likes);comments+=num(e.day.comments);shares+=num(e.day.shares);
+    var vm=num(e.day.vMax),va=num(e.day.vAvg),vn=num(e.day.vMin);
+    if(vm>vMax)vMax=vm;
+    if(vn>0&&(vMin===0||vn<vMin))vMin=vn;
+    if(va>0){vAvgSum+=va;vAvgN++;}
   });
   var all=G();['old','new'].forEach(function(k){var t=sum[k];all.cnt+=t.cnt;all.ord+=t.ord;all.dl+=t.dl;all.opP+=t.opP;all.dlP+=t.dlP;all.amt+=t.amt;});
   var r={old:fin(sum.old,0,gm.old),new:fin(sum.new,0,gm.new),all:fin(all,0,gm.old+gm.new),dayCount:list.length,missing:missing};
@@ -419,6 +457,7 @@ function rangeStat(list){
   r.all.newShare=r.all.traffic?sum.new.cnt/r.all.traffic:0;
   r.all.oldCnt=sum.old.cnt;r.all.newCnt=sum.new.cnt;
   r.all.inter=likes+comments+shares;r.all.likes=likes;r.all.comments=comments;r.all.shares=shares;
+  r.all.vMax=vMax;r.all.vMin=vMin;r.all.vAvg=vAvgN?vAvgSum/vAvgN:0;
   return r;
 }
 function daysOf(s){return ((state.stores[s]||{}).days||[]).slice().sort(function(a,b){return a.date<b.date?-1:1;});}
@@ -483,7 +522,9 @@ function kpisDaily(st,sc){
     kpi('客单量',fmt(x.per,2)+'<small>单/人</small>',x.dl+' 单 ÷ '+x.dlP+' 人')+
     kpi('业绩',gmvCell,x.aov>0?x.dl+' 单 × '+money(x.aov):'填客单价后自动算')+
     kpi('每单均价',x.aov>0?money(x.pv):'—','客单总价 ÷ 客单总量')+
-    kpi('互动量',fmt(a.inter),'赞 '+a.likes+' · 评 '+a.comments+' · 转 '+a.shares);
+    kpi('互动量',fmt(a.inter),'赞 '+a.likes+' · 评 '+a.comments+' · 转 '+a.shares)+
+    kpi('浏览量',a.vAvg?fmt(a.vAvg,0)+'<small>均值</small>':'—',
+      a.vAvg||a.vMax||a.vMin?('峰 '+fmt(a.vMax)+' · 均 '+fmt(a.vAvg,0)+' · 谷 '+fmt(a.vMin)):'填峰/均/谷后自动算');
 }
 function kpisRange(st,sc,pre){
   var x=st[sc]||st.all;
@@ -548,6 +589,7 @@ function reportPoints(latest,st,curW){
 
 /* ===== 每日 ===== */
 var editingDay=null;
+var issueEdit=false;
 function pickStore(){
   var best='',bd='';
   STORE_IDS.forEach(function(x){var a=daysOf(x);var d=a.length?a[a.length-1].date:'';if(d>bd){bd=d;best=x;}});
@@ -580,6 +622,12 @@ function viewDaily(){
     '<div class="field"><label>点赞</label><input type="number" min="0" data-field="likes" value="'+num(day.likes)+'"></div>'+
     '<div class="field"><label>评论</label><input type="number" min="0" data-field="comments" value="'+num(day.comments)+'"></div>'+
     '<div class="field"><label>转发</label><input type="number" min="0" data-field="shares" value="'+num(day.shares)+'"></div>'+
+    '<div class="field" style="grid-column:span 2"><label>浏览量（最高峰 / 平均值 / 最低峰）</label>'+
+      '<div style="display:flex;gap:6px">'+
+        '<input class="cell num" type="number" min="0" data-field="vMax" value="'+(num(day.vMax)||'')+'" placeholder="最高峰">'+
+        '<input class="cell num" type="number" min="0" data-field="vAvg" value="'+(num(day.vAvg)||'')+'" placeholder="平均值">'+
+        '<input class="cell num" type="number" min="0" data-field="vMin" value="'+(num(day.vMin)||'')+'" placeholder="最低峰">'+
+      '</div></div>'+
     '<div class="field"><label>'+(autoAov>0?'客单价（$·自动）':'客单价（$·手填）')+'</label>'+
       (autoAov>0
         ? '<input type="text" value="'+fmt(autoAov,2).replace(/,/g,'')+'" disabled title="按客户客单价合计 ÷ 成交单数自动计算" style="background:#F7F9FC;color:#344054">'
@@ -597,7 +645,11 @@ function viewDaily(){
     '<div class="card pad0"><div class="sec-h" style="padding:13px 14px 0;margin:0"><h2>新粉（<span id="h-new">'+c.all.newCnt+'</span> 人）<span class="muted" id="h-new-sub"> · 成交 '+c.new.dlP+' 人 '+pct(c.new.conv)+'</span></h2>'+
       '<button class="btn mini no-print" data-action="add-new">＋ 添加</button></div>'+custTable('new')+'</div>'+
     '</div>';
-  h+='<div class="sec card no-print"><div class="sec-h"><h2>问题客户</h2><div style="display:flex;gap:7px"><button class="btn mini primary" data-action="issue-add">＋ 添加</button></div></div>'+issueMini()+'</div>';
+  h+='<div class="sec card no-print"><div class="sec-h"><h2>问题客户</h2><div style="display:flex;gap:7px">'+
+    (issueEdit
+      ? '<button class="btn mini" data-action="issue-add">＋ 添加</button><button class="btn mini primary" data-action="issue-save">保存</button>'
+      : '<button class="btn mini" data-action="issue-edit">编辑</button>')+
+    '</div></div>'+issueMini()+'</div>';
   return h;
 }
 function custTable(type){
@@ -618,7 +670,7 @@ function custTable(type){
       '<td><input class="cell num" type="number" min="0" step="1" data-field="deals" data-id="'+x.id+'" value="'+Math.round(dl)+'"></td>'+
       '<td class="r num" data-calc="conv">'+pct(ord?Math.min(dl,ord)/ord:0)+'</td>'+
       '<td><input class="cell num" type="text" inputmode="decimal" data-field="p" data-id="'+x.id+'" title="'+esc(raw)+'" value="'+(amt?(amt%1?fmt(amt,2):fmt(amt,0)).replace(/,/g,''):'')+'" placeholder=""></td>'+
-      '<td class="c"><button class="btn mini tagbtn'+(x.cat||x.it?' set':'')+'" data-action="tag" data-id="'+x.id+'">'+esc(tagLabel(x))+'</button></td>'+
+      '<td class="c"><button class="btn mini tagbtn'+(hasTag(x)?' set':'')+'" data-action="tag" data-id="'+x.id+'">'+esc(tagLabel(x))+'</button></td>'+
       '<td class="r num" data-calc="unpaid">'+(up>0?'<span style="color:#B54708">'+up+'</span>':'0')+'</td>'+
       '<td class="c"><button class="btn mini danger no-print" data-action="del" data-id="'+x.id+'">✕</button></td></tr>';
   });
@@ -628,41 +680,52 @@ function custTable(type){
 function issueMini(){
   var list=(state.issues||[]).filter(function(x){return scopeStores().indexOf(x.store)>=0;});
   var h='<div class="tbl-wrap"><table><thead><tr><th style="width:108px">日期</th><th style="width:188px">客户昵称</th><th style="width:112px">类型</th>'+
-    '<th class="r" style="width:52px">开单量</th><th class="r" style="width:52px">成交量</th><th style="min-width:430px">备注（文字 + 图片）</th><th style="width:28px"></th></tr></thead><tbody>';
-  if(!list.length)h+='<tr><td colspan="7"><div style="padding:18px 0;text-align:center;color:#98A2B3">暂无记录，点「＋ 添加」</div></td></tr>';
+    '<th class="r" style="width:52px">开单量</th><th class="r" style="width:52px">成交量</th><th style="min-width:430px">备注（文字 + 图片）</th>'+
+    (issueEdit?'<th style="width:28px"></th>':'')+'</tr></thead><tbody>';
+  if(!list.length)h+='<tr><td colspan="'+(issueEdit?7:6)+'"><div style="padding:18px 0;text-align:center;color:#98A2B3">'+
+    (issueEdit?'暂无记录，点「＋ 添加」':'暂无记录，点右上角「编辑」后可添加')+'</div></td></tr>';
   list.forEach(function(x){
     var imgs=(x.imgs||[]).map(function(src,i){
       return '<span class="thumb"><img src="'+src+'" data-action="issue-img-view" data-id="'+x.id+'" data-i="'+i+'">'+
-        '<i data-action="issue-img-del" data-id="'+x.id+'" data-i="'+i+'">×</i></span>';
+        (issueEdit?'<i data-action="issue-img-del" data-id="'+x.id+'" data-i="'+i+'">×</i>':'')+'</span>';
     }).join('');
-    h+='<tr><td><input class="cell" type="date" data-field="date" data-iid="'+x.id+'" value="'+x.date+'"></td>'+
-      '<td><input class="cell" data-field="name" data-iid="'+x.id+'" title="'+esc(x.name||'')+'" value="'+esc(x.name||'')+'" placeholder="昵称"></td>'+
-      '<td><select class="cell" data-field="type" data-iid="'+x.id+'">'+
-        ['多开单未付款','黑粉','AI粉','黑粉/AI','其他'].map(function(t){return '<option'+(x.type===t?' selected':'')+'>'+t+'</option>';}).join('')+
-      '</select></td>'+
-      '<td><input class="cell num" type="number" min="0" data-field="orders" data-iid="'+x.id+'" value="'+num(x.orders)+'"></td>'+
-      '<td><input class="cell num" type="number" min="0" data-field="deals" data-iid="'+x.id+'" value="'+num(x.deals)+'"></td>'+
-      '<td><div class="notecell"><input class="cell" data-field="note" data-iid="'+x.id+'" value="'+esc(x.note||'')+'" placeholder="备注">'+
-        '<div class="thumbrow">'+imgs+'<button class="btn mini no-print" data-action="issue-img" data-id="'+x.id+'">＋ 图</button></div></div></td>'+
-      '<td class="c"><button class="btn mini danger no-print" data-action="issue-del" data-id="'+x.id+'">✕</button></td></tr>';
+    if(issueEdit){
+      h+='<tr><td><input class="cell" type="date" data-field="date" data-iid="'+x.id+'" value="'+x.date+'"></td>'+
+        '<td><input class="cell" data-field="name" data-iid="'+x.id+'" title="'+esc(x.name||'')+'" value="'+esc(x.name||'')+'" placeholder="昵称"></td>'+
+        '<td><select class="cell" data-field="type" data-iid="'+x.id+'">'+
+          ['多开单未付款','黑粉','AI粉','其他'].map(function(t){return '<option'+(x.type===t?' selected':'')+'>'+t+'</option>';}).join('')+
+        '</select></td>'+
+        '<td><input class="cell num" type="number" min="0" data-field="orders" data-iid="'+x.id+'" value="'+num(x.orders)+'"></td>'+
+        '<td><input class="cell num" type="number" min="0" data-field="deals" data-iid="'+x.id+'" value="'+num(x.deals)+'"></td>'+
+        '<td><div class="notecell"><input class="cell" data-field="note" data-iid="'+x.id+'" value="'+esc(x.note||'')+'" placeholder="备注">'+
+          '<div class="thumbrow">'+imgs+'<button class="btn mini no-print" data-action="issue-img" data-id="'+x.id+'">＋ 图</button></div></div></td>'+
+        '<td class="c"><button class="btn mini danger no-print" data-action="issue-del" data-id="'+x.id+'">✕</button></td></tr>';
+    }else{
+      h+='<tr><td>'+x.date+'</td><td>'+esc(x.name||'')+'</td><td>'+esc(x.type||'')+'</td>'+
+        '<td class="r">'+num(x.orders)+'</td><td class="r">'+num(x.deals)+'</td>'+
+        '<td><div class="notecell">'+(x.note?'<div>'+esc(x.note)+'</div>':'<span class="muted">—</span>')+
+          (imgs?'<div class="thumbrow">'+imgs+'</div>':'')+'</div></td></tr>';
+    }
   });
-  h+='</tbody></table></div><div class="muted no-print" style="padding:7px 12px 11px">每格都能直接改；备注可只写文字，也可插入图片（每条最多 3 张，自动压缩）。</div>';
+  h+='</tbody></table></div><div class="muted no-print" style="padding:7px 12px 11px">'+
+    (issueEdit?'编辑中：每格都能直接改，备注可只写文字也可插图（每条最多 3 张）；改完点右上角「保存」。':'只读模式，点右上角「编辑」才能修改或删除。')+'</div>';
   return h;
 }
 
 /* ===== 客户画像 ===== */
 function profileStat(entries){
-  var cat={},it={},tagged=0,total=0;
+  var cat={},it={},bg={},tagged=0,total=0;
   entries.forEach(function(e){
     ((e.day&&e.day.customers)||[]).forEach(function(c){
       total++;
-      if(!(c.cat||c.it))return;
+      if(!hasTag(c))return;
       tagged++;
-      if(c.cat)cat[c.cat]=(cat[c.cat]||0)+1;
-      if(c.it)it[c.it]=(it[c.it]||0)+1;
+      arrOf(c.cat).forEach(function(v){cat[v]=(cat[v]||0)+1;});
+      arrOf(c.it).forEach(function(v){it[v]=(it[v]||0)+1;});
+      if(c.bg)bg[c.bg]=(bg[c.bg]||0)+1;
     });
   });
-  return {cat:cat,it:it,tagged:tagged,total:total};
+  return {cat:cat,it:it,bg:bg,tagged:tagged,total:total};
 }
 function profBars(map,order,denom){
   var arr=order.map(function(k){return {k:k,v:map[k]||0};}).filter(function(x){return x.v>0;});
@@ -681,30 +744,46 @@ function profileCard(entries){
   if(!p.tagged)
     return '<div class="sec card">'+head+'<div class="muted" style="padding:10px 0 4px">还没标记。到「每日数据」，点客户那一行的「画像」，勾选想买的品类和互动方式，这里会自动汇总。</div></div>';
   var h=head+'<div class="grid2" style="margin-top:2px">'+
-    '<div><div class="muted" style="margin-bottom:6px">想买的品类</div>'+profBars(p.cat,PROD,p.tagged)+'</div>'+
-    '<div><div class="muted" style="margin-bottom:6px">互动方式</div>'+profBars(p.it,INTS,p.tagged)+'</div></div>';
+    '<div><div class="muted" style="margin-bottom:6px">想买的品类（可多选）</div>'+profBars(p.cat,PROD,p.tagged)+'</div>'+
+    '<div><div class="muted" style="margin-bottom:6px">互动方式（可多选）</div>'+profBars(p.it,INTS,p.tagged)+'</div></div>';
+  h+='<div style="margin-top:10px"><div class="muted" style="margin-bottom:6px">预算价位</div>'+profBars(p.bg,BGTS,p.tagged)+'</div>';
   var ck=Object.keys(p.cat).sort(function(a,b){return p.cat[b]-p.cat[a];})[0];
   var ik=Object.keys(p.it).sort(function(a,b){return p.it[b]-p.it[a];})[0];
+  var bk=Object.keys(p.bg).sort(function(a,b){return p.bg[b]-p.bg[a];})[0];
   var line=[];
   if(ck)line.push('问得最多的是 <b>'+ck+'</b>（'+p.cat[ck]+' 人，占已标 '+pct(p.cat[ck]/p.tagged)+'）');
   if(ik)line.push('互动以 <b>'+ik+'</b> 为主（'+p.it[ik]+' 人，占 '+pct(p.it[ik]/p.tagged)+'）');
-  if(line.length)h+='<div class="muted" style="margin-top:10px;border-top:1px dashed #E6EAF2;padding-top:8px">'+line.join('；')+'。</div>';
+  if(bk)line.push('预算多为 <b>'+bk+'</b> 价位（'+p.bg[bk]+' 人）');
+  if(line.length)h+='<div class="muted" style="margin-top:10px;border-top:1px dashed #E6EAF2;padding-top:8px">'+line.join('；')+'。多选标签会重复计数，占比＝占已标人数。</div>';
   return '<div class="sec card">'+h+'</div>';
 }
 function tagModal(id){
   if(!editingDay)return;
   var cu=null;editingDay.customers.forEach(function(x){if(x.id===id)cu=x;});
   if(!cu)return;
-  var cat=cu.cat||'',it=cu.it||'';
-  function chips(list,cur){
-    return list.map(function(v){return '<button class="chipbtn'+(cur===v?' on':'')+'" data-v="'+esc(v)+'">'+esc(v)+'</button>';}).join('');
+  var cat=arrOf(cu.cat).slice(),it=arrOf(cu.it).slice(),bug=cu.bg||'';
+  function chips(list,cur,multi){
+    return list.map(function(v){
+      var on=multi?cur.indexOf(v)>=0:cur===v;
+      return '<button class="chipbtn'+(on?' on':'')+'" data-v="'+esc(v)+'">'+esc(v)+'</button>';
+    }).join('');
   }
-  var body='<div style="font-size:13px;font-weight:600;margin-bottom:8px">'+esc(cu.name||'（未命名客户）')+'</div>'+
-    '<div class="muted">想买哪类产品</div><div class="chips" id="tgCat">'+chips(PROD,cat)+'</div>'+
-    '<div class="muted" style="margin-top:12px">互动方式</div><div class="chips" id="tgIt">'+chips(INTS,it)+'</div>';
-  var bg=openModal('客户画像',body,'<button class="btn" data-close="1">取消</button><button class="btn primary" id="tgSave">保存</button>');
-  function bind(elId,setter){
-    var box=bg.querySelector('#'+elId);
+  var body='<div style="font-size:13px;font-weight:600">'+esc(cu.name||'（未命名客户）')+'</div>'+
+    '<div class="muted" style="font-size:11.5px;margin:2px 0 10px">品类和互动方式可多选。保存后这个客户名会记住标签，以后导入同名的客户自动套用。</div>'+
+    '<div class="muted">想买哪类产品</div><div class="chips" id="tgCat">'+chips(PROD,cat,true)+'</div>'+
+    '<div class="muted" style="margin-top:12px">互动方式</div><div class="chips" id="tgIt">'+chips(INTS,it,true)+'</div>'+
+    '<div class="muted" style="margin-top:12px">预算价位</div><div class="chips" id="tgBg">'+chips(BGTS,bug,false)+'</div>';
+  var bgd=openModal('客户画像',body,'<button class="btn" data-close="1">取消</button><button class="btn primary" id="tgSave">保存</button>');
+  function bindMulti(elId,list){
+    var box=bgd.querySelector('#'+elId);
+    box.onclick=function(e){
+      var b=e.target.closest('[data-v]');if(!b)return;
+      var v=b.getAttribute('data-v'),i=list.indexOf(v);
+      if(i<0){list.push(v);b.classList.add('on');}else{list.splice(i,1);b.classList.remove('on');}
+    };
+  }
+  function bindSingle(elId,setter){
+    var box=bgd.querySelector('#'+elId);
     box.onclick=function(e){
       var b=e.target.closest('[data-v]');if(!b)return;
       var on=b.classList.contains('on');
@@ -712,10 +791,11 @@ function tagModal(id){
       if(!on){b.classList.add('on');setter(b.getAttribute('data-v'));}else setter('');
     };
   }
-  bind('tgCat',function(v){cat=v;});
-  bind('tgIt',function(v){it=v;});
-  bg.querySelector('#tgSave').onclick=function(){
-    cu.cat=cat;cu.it=it;bg.remove();saveLocal();render();toast('已保存画像');
+  bindMulti('tgCat',cat);bindMulti('tgIt',it);bindSingle('tgBg',function(v){bug=v;});
+  bgd.querySelector('#tgSave').onclick=function(){
+    cu.cat=cat;cu.it=it;cu.bg=bug;
+    tagRemember(cu.name,{cat:cat,it:it,bg:bug});
+    bgd.remove();saveLocal();render();toast('已保存画像，同名客户已同步');
   };
 }
 
@@ -873,20 +953,22 @@ function profileStatDedup(entries){
     ((e.day&&e.day.customers)||[]).forEach(function(c){
       var k=nameKey(c.name);
       if(!k){k='#anon'+(ord++);}
-      var o=map[k]||(map[k]={cat:'',it:''});
-      if(!o.cat&&c.cat)o.cat=c.cat;
-      if(!o.it&&c.it)o.it=c.it;
+      var o=map[k]||(map[k]={cat:[],it:[],bg:''});
+      if(!o.cat.length&&arrOf(c.cat).length)o.cat=arrOf(c.cat);
+      if(!o.it.length&&arrOf(c.it).length)o.it=arrOf(c.it);
+      if(!o.bg&&c.bg)o.bg=c.bg;
     });
   });
-  var cat={},it={},tagged=0,total=0;
+  var cat={},it={},bg={},tagged=0,total=0;
   Object.keys(map).forEach(function(k){
     var o=map[k];total++;
-    if(!(o.cat||o.it))return;
+    if(!(o.cat.length||o.it.length||o.bg))return;
     tagged++;
-    if(o.cat)cat[o.cat]=(cat[o.cat]||0)+1;
-    if(o.it)it[o.it]=(it[o.it]||0)+1;
+    o.cat.forEach(function(v){cat[v]=(cat[v]||0)+1;});
+    o.it.forEach(function(v){it[v]=(it[v]||0)+1;});
+    if(o.bg)bg[o.bg]=(bg[o.bg]||0)+1;
   });
-  return {cat:cat,it:it,tagged:tagged,total:total};
+  return {cat:cat,it:it,bg:bg,tagged:tagged,total:total};
 }
 function profileCardDedup(entries,label){
   var p=profileStatDedup(entries);
@@ -894,14 +976,17 @@ function profileCardDedup(entries,label){
   if(!p.tagged)
     return '<div class="sec card">'+head+'<div class="muted" style="padding:10px 0 4px">这个月还没有画像标记。到「每日数据」点客户那一行的「画像」，勾选想买的品类和互动方式，这里自动汇总。</div></div>';
   var h=head+'<div class="grid2" style="margin-top:2px">'+
-    '<div><div class="muted" style="margin-bottom:6px">想买的品类</div>'+profBars(p.cat,PROD,p.tagged)+'</div>'+
-    '<div><div class="muted" style="margin-bottom:6px">互动方式</div>'+profBars(p.it,INTS,p.tagged)+'</div></div>';
+    '<div><div class="muted" style="margin-bottom:6px">想买的品类（可多选）</div>'+profBars(p.cat,PROD,p.tagged)+'</div>'+
+    '<div><div class="muted" style="margin-bottom:6px">互动方式（可多选）</div>'+profBars(p.it,INTS,p.tagged)+'</div></div>';
+  h+='<div style="margin-top:10px"><div class="muted" style="margin-bottom:6px">预算价位</div>'+profBars(p.bg,BGTS,p.tagged)+'</div>';
   var ck=Object.keys(p.cat).sort(function(a,b){return p.cat[b]-p.cat[a];})[0];
   var ik=Object.keys(p.it).sort(function(a,b){return p.it[b]-p.it[a];})[0];
+  var bk=Object.keys(p.bg).sort(function(a,b){return p.bg[b]-p.bg[a];})[0];
   var line=[];
   if(ck)line.push('问得最多的是 <b>'+ck+'</b>（'+p.cat[ck]+' 人，占已标 '+pct(p.cat[ck]/p.tagged)+'）');
   if(ik)line.push('互动以 <b>'+ik+'</b> 为主（'+p.it[ik]+' 人，占 '+pct(p.it[ik]/p.tagged)+'）');
-  if(line.length)h+='<div class="muted" style="margin-top:10px;border-top:1px dashed #E6EAF2;padding-top:8px">'+line.join('；')+'。</div>';
+  if(bk)line.push('预算多为 <b>'+bk+'</b> 价位（'+p.bg[bk]+' 人）');
+  if(line.length)h+='<div class="muted" style="margin-top:10px;border-top:1px dashed #E6EAF2;padding-top:8px">'+line.join('；')+'。多选标签会重复计数，占比＝占已标人数。</div>';
   return '<div class="sec card">'+h+'</div>';
 }
 
@@ -1243,13 +1328,13 @@ function syncFolder(){
 function exportExcel(){
   if(!window.XLSX){toast('导出组件未加载，请联网后重试');return;}
   var wb=XLSX.utils.book_new();
-  var h1=['日期','店铺','场次','点赞','评论','转发','每单均价','客流','老粉','新粉','开单量','成交量','成交人数','开单人数','成交率','客单量','未付款单','业绩'];
+  var h1=['日期','店铺','场次','点赞','评论','转发','浏览量峰','浏览量均','浏览量谷','每单均价','客流','老粉','新粉','开单量','成交量','成交人数','开单人数','成交率','客单量','未付款单','业绩'];
   var r1=[];
   STORE_IDS.forEach(function(s){daysOf(s).forEach(function(d){var x=dayStat(d).all;
-    r1.push([d.date,STORE_LABEL[s],d.session||'',x.likes,x.comments,x.shares,x.aov,x.traffic,x.oldCnt,x.newCnt,x.ord,x.dl,x.dlP,x.opP,pct(x.conv),Math.round(x.per*100)/100,x.unpaidU,
+    r1.push([d.date,STORE_LABEL[s],d.session||'',x.likes,x.comments,x.shares,x.vMax||'',x.vAvg?Math.round(x.vAvg):'',x.vMin||'',x.aov,x.traffic,x.oldCnt,x.newCnt,x.ord,x.dl,x.dlP,x.opP,pct(x.conv),Math.round(x.per*100)/100,x.unpaidU,
       x.aov>0?Math.round(x.gmv*100)/100:'']);});});
   var ws1=XLSX.utils.aoa_to_sheet([h1].concat(r1));
-  ws1['!cols']=[{wch:11},{wch:10},{wch:26},{wch:7},{wch:7},{wch:7},{wch:9},{wch:7},{wch:7},{wch:7},{wch:8},{wch:8},{wch:9},{wch:9},{wch:9},{wch:8},{wch:9},{wch:11}];
+  ws1['!cols']=[{wch:11},{wch:10},{wch:26},{wch:7},{wch:7},{wch:7},{wch:10},{wch:10},{wch:10},{wch:9},{wch:7},{wch:7},{wch:7},{wch:8},{wch:8},{wch:9},{wch:9},{wch:9},{wch:8},{wch:9},{wch:11}];
   XLSX.utils.book_append_sheet(wb,ws1,'每日汇总');
   var h2=['日期','店铺','类型','客户昵称','开单量','成交量','付款率','客单价','未付款单'];
   var r2=[];
@@ -1424,7 +1509,7 @@ function parseSourceSheet(ws,store){
     if(cols['新粉']!=null)add(cols['新粉'],cols['新粉开单量'],cols['新粉成交量'],pNew,'new');
     if(cols['黑粉/AI']!=null){
       var bn=String(r2[cols['黑粉/AI']]==null?'':r2[cols['黑粉/AI']]).trim();
-      if(bn&&!/^[0-9.,]+$/.test(bn))issues.push({name:bn,type:'黑粉/AI',note:'源表标记'});
+      if(bn&&!/^[0-9.,]+$/.test(bn))issues.push({name:bn,type:'黑粉',note:'源表标记'});
     }
   }
   if(!customers.length)return null;
@@ -1432,6 +1517,7 @@ function parseSourceSheet(ws,store){
   return sortCustomers(day);
 }
 function upsertDay(d){
+  if(d.customers)tagApplyAll(d.customers);
   if(!state.stores[d.store])d.store='yw13';
   var arr=state.stores[d.store].days;
   var i=arr.findIndex(function(x){return x.date===d.date;});
@@ -1619,6 +1705,8 @@ document.addEventListener('click',function(e){
     editingDay.customers=editingDay.customers.filter(function(x){return x.id!==id;});
     saveLocal();render();return;
   }
+  if(act==='issue-edit'){issueEdit=true;render();return;}
+  if(act==='issue-save'){issueEdit=false;saveLocal();render();toast('已保存问题客户');return;}
   if(act==='issue-add'){
     state.issues=state.issues||[];
     state.issues.push({id:uid(),date:(editingDay?editingDay.date:iso(new Date())),store:curStore(),name:'',type:'黑粉',orders:0,deals:0,note:'',status:'待跟进'});
@@ -1701,11 +1789,12 @@ function field(e){
   if(f==='session'){editingDay.session=el.value;schedule();return;}
   if(f==='aov'){editingDay.aov=Math.max(0,num(el.value));schedule();refreshDaily();return;}
   if(f==='likes'||f==='comments'||f==='shares'){editingDay[f]=Math.max(0,num(el.value));schedule();refreshDaily();return;}
+  if(f==='vMax'||f==='vAvg'||f==='vMin'){editingDay[f]=Math.max(0,Math.round(num(el.value)));schedule();refreshDaily();return;}
   var id=el.getAttribute('data-id');
   if(id){
     var cu=null;editingDay.customers.forEach(function(x){if(x.id===id)cu=x;});
     if(!cu)return;
-    if(f==='name')cu.name=el.value;
+    if(f==='name'){cu.name=el.value;if(e.type==='change'&&tagApplyOne(cu)){saveLocal();render();toast('已按客户名套用标签');return;}}
     else if(f==='p'){
       cu.p=el.value;
       var amt=sumPrice(cu.p);
@@ -1750,7 +1839,3 @@ function syncUiDay(){
 </script>
 </body>
 </html>
-
-
-
-
